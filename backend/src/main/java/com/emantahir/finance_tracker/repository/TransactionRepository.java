@@ -26,13 +26,25 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("SELECT SUM(t.amount) FROM Transaction t WHERE t.portfolio = :portfolio AND t.amount <0")
     Optional<Double> sumExpenseByPortfolio(Portfolio portfolio);
 
-    @Query("SELECT FUNCTION('DATE_FORMAT', t.date, '%Y-%m') AS month, " +
-        "COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0) AS income, " +
-        "COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount) ELSE 0 END), 0) AS expense " +
+    @Query("SELECT YEAR(t.date), MONTH(t.date), " +
+        "COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0), " +
+        "COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount) ELSE 0 END), 0) " +
         "FROM Transaction t " +
         "WHERE t.portfolio = :portfolio " +
-        "GROUP BY FUNCTION('DATE_FORMAT', t.date, '%Y-%m') " +
-        "ORDER BY month")
-    List<Object[]> findMonthlyIncomeExpenseSummary(@Param("portfolio") Portfolio portfolio);
+        "GROUP BY YEAR(t.date), MONTH(t.date) " +
+        "ORDER BY YEAR(t.date), MONTH(t.date)")
+    List<Object[]> findMonthlyTotals(@Param("portfolio") Portfolio portfolio);
+
+    // rows of [month "yyyy-MM", income, expense]
+    // built from YEAR/MONTH because DATE_FORMAT only exists in MySQL
+    default List<Object[]> findMonthlyIncomeExpenseSummary(Portfolio portfolio) {
+        return findMonthlyTotals(portfolio).stream()
+            .map(row -> new Object[] {
+                String.format("%d-%02d", ((Number) row[0]).intValue(), ((Number) row[1]).intValue()),
+                ((Number) row[2]).doubleValue(),
+                ((Number) row[3]).doubleValue()
+            })
+            .toList();
+    }
 }
 //empty bag
