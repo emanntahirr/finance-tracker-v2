@@ -3,6 +3,8 @@ package com.emantahir.finance_tracker.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -115,7 +117,7 @@ public List<Double> getHistoricalReturns(String symbol) {
     }
 
     try {
-        String url = apiUrl + "?function=TIME_SERIES_DAILY_ADJUSTED&symbol=" + symbol + "&apikey=" + apiKey;
+        String url = apiUrl + "?function=TIME_SERIES_DAILY&symbol=" + symbol + "&apikey=" + apiKey;
         Map<String, Object> response = restTemplate.getForObject(url, Map.class);
         // If API returns no data, keep using our fallback to avoid crashing the feature
         if (response == null || !response.containsKey("Time Series (Daily)")) {
@@ -125,9 +127,11 @@ public List<Double> getHistoricalReturns(String symbol) {
 
         Map<String, Object> timeSeries = (Map<String, Object>) response.get("Time Series (Daily)");
         List<Double> prices = new ArrayList<>();
-        // Extract close prices; limit to 30 days to avoid unnecessary overhead
-        for (Object value : timeSeries.values()) {
-            Map<String, Object> dailyData = (Map<String, Object>) value;
+        // dates come back newest first, sort to be sure then take the last 30 days
+        List<String> dates = new ArrayList<>(timeSeries.keySet());
+        dates.sort(Comparator.reverseOrder());
+        for (String date : dates) {
+            Map<String, Object> dailyData = (Map<String, Object>) timeSeries.get(date);
             String closeStr = (String) dailyData.get("4. close");
 
             if (closeStr != null) {
@@ -136,6 +140,8 @@ public List<Double> getHistoricalReturns(String symbol) {
 
             if (prices.size() >= 30) break; // Limit to last 30 days for performance
         }
+        // oldest first so each return is (today - yesterday) / yesterday
+        Collections.reverse(prices);
 
         // Calculate daily returns
         List<Double> returns = new ArrayList<>();
