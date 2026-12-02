@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
@@ -48,7 +49,7 @@ class InvestmentOwnershipTest {
 
     @Test
     void cannotRefreshSomeoneElsesInvestment() {
-        assertThrows(RuntimeException.class, () -> service.refreshInvestment(20L));
+        assertThrows(NotFoundException.class, () -> service.refreshInvestment(20L));
         verify(investmentRepository, never()).save(any(Investment.class));
     }
 

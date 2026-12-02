@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.stereotype.Service;
 
+import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
@@ -182,6 +183,6 @@ public class InvestmentService {
 
         return investmentRepository.findById(id)
             .filter(inv -> inv.getPortfolio().getId().equals(portfolio.getId()))
-            .orElseThrow(() -> new RuntimeException("Investment not found or not owned by user"));
+            .orElseThrow(() -> new NotFoundException("Investment not found or not owned by user"));
     }
 }

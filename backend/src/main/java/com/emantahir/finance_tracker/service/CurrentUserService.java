@@ -2,6 +2,7 @@ package com.emantahir.finance_tracker.service;
 
 import org.springframework.stereotype.Service;
 
+import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.User;
 import com.emantahir.finance_tracker.repository.PortfolioRepository;
@@ -35,12 +36,12 @@ public class CurrentUserService {
     public User getUser() {
         String username = getUsername();
         return userRepository.findByUsernameIgnoreCase(username)
-            .orElseThrow(() -> new RuntimeException("User not found: " + username));
+            .orElseThrow(() -> new NotFoundException("User not found: " + username));
     }
 
     public Portfolio getPortfolio() {
         User user = getUser();
         return portfolioRepository.findByUser(user)
-            .orElseThrow(() -> new RuntimeException("Portfolio not found for user: " + user.getUsername()));
+            .orElseThrow(() -> new NotFoundException("Portfolio not found for user: " + user.getUsername()));
     }
 }
