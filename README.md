@@ -175,4 +175,27 @@ I plan to complete these as I balance studies.
 
 ## Setup & Run
 
-> **Note:** The app currently requires authentication and backend setup, so cloning it for use won’t work fully unless connected to your local backend with valid JWT setup. However, feel free to explore the codebase. It demonstrates secure backend integration, API design, and full-stack logic.
+You'll need Java 21, Node and a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) API key.
+
+**Backend**
+```bash
+cd backend
+cp .env.example .env   # then fill in your API key and a JWT secret
+./mvnw spring-boot:run
+```
+Runs on `http://localhost:8080`. Data is saved to `backend/data/` so it survives restarts.
+To use another database set `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`.
+
+**Frontend**
+```bash
+cd frontend
+npm install
+npm start
+```
+Runs on `http://localhost:3000`. If the backend is somewhere else, set `REACT_APP_API_URL` in `frontend/.env`.
+
+**Tests**
+```bash
+cd backend
+./mvnw test
+```
