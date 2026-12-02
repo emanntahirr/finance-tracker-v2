@@ -1,8 +1,11 @@
 package com.emantahir.finance_tracker.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -18,19 +21,50 @@ public class MarketDataService {
     @Value("${alphavantage.api.url}")
     private String apiUrl;
 
+    @Value("${alphavantage.cache.minutes:15}")
+    private long cacheMinutes;
+
     private final RestTemplate restTemplate;
+    private final Map<String, CachedPrice> priceCache = new ConcurrentHashMap<>();
+
+    private record CachedPrice(double price, Instant fetchedAt) {}
 
     public MarketDataService(RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
     }
 
+    /**
+     * latest price for a symbol, or null if we couldnt get a real one.
+     * prices are cached so a page load doesnt use up the free api limit
+     */
     public Double getStockPrice(String symbol) {
-        final double FALLBACK_PRICE = 100.0;
-
         if (symbol == null || symbol.trim().isEmpty()) {
-            return FALLBACK_PRICE;
+            return null;
+        }
+        String key = symbol.trim().toUpperCase();
+
+        CachedPrice cached = priceCache.get(key);
+        if (cached != null && cached.fetchedAt().isAfter(Instant.now().minus(Duration.ofMinutes(cacheMinutes)))) {
+            return cached.price();
         }
 
+        Double live = fetchLivePrice(key);
+        if (live != null) {
+            priceCache.put(key, new CachedPrice(live, Instant.now()));
+            return live;
+        }
+        // api failed or throttled, an old price is better than a made up one
+        return cached != null ? cached.price() : null;
+    }
+
+    public void clearCachedPrice(String symbol) {
+        if (symbol != null) {
+            priceCache.remove(symbol.trim().toUpperCase());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Double fetchLivePrice(String symbol) {
         try {
             // core API Request URL Construction
             String url = apiUrl + "?function=GLOBAL_QUOTE&symbol=" + symbol + "&apikey=" + apiKey;
@@ -39,7 +73,13 @@ public class MarketDataService {
             // check for API-side errors
             if (response != null && response.containsKey("Error Message")) {
                 System.err.println("Alpha Vantage API Error: " + response.get("Error Message"));
-                return FALLBACK_PRICE;
+                return null;
+            }
+
+            // alpha vantage sends a Note/Information message instead of data when we hit the rate limit
+            if (response != null && (response.containsKey("Note") || response.containsKey("Information"))) {
+                System.err.println("Alpha Vantage rate limit hit for " + symbol);
+                return null;
             }
 
             // JSON parsing logic
@@ -48,10 +88,10 @@ public class MarketDataService {
                 
                 if (quote != null && quote.containsKey("05. price")) {
                     String priceStr = (String) quote.get("05. price");
-                    // Zero or null means symbol wasn't valid or API throttled; fallback keeps app stable
+                    // zero or null means the symbol wasnt valid
                     if (priceStr == null || Double.parseDouble(priceStr) == 0.0) {
                         System.err.println("Stock symbol '" + symbol + "' not found or returned 0.0 price.");
-                        return FALLBACK_PRICE;
+                        return null;
                     }
                     
                     return Double.parseDouble(priceStr);
@@ -63,7 +103,7 @@ public class MarketDataService {
             System.err.println("Unexpected Error fetching stock price: " + e.getMessage());
         }
         
-        return FALLBACK_PRICE;
+        return null;
     }
 
 @SuppressWarnings("unchecked")
