@@ -72,6 +72,7 @@ public class InvestmentService {
     public Investment createInvestment(Investment investment) {
         // make sure symbol is consistent and uppercased
         String symbol = investment.getSymbol().toUpperCase();
+        investment.setSymbol(symbol);
         investment.setPortfolio(getCurrentUserPortfolio());
 
         double currentPrice = marketDataService.getStockPrice(symbol);
