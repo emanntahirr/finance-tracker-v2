@@ -92,6 +92,22 @@ class TransactionServiceTest {
         assertEquals(mine.getId(), saved.getPortfolio().getId());
     }
 
+    @Test
+    void monthlySummaryGroupsByMonth() {
+        add(mine, 100, "pay", "2026-10-01");
+        add(mine, -20, "food", "2026-10-15");
+        add(mine, -30, "food", "2026-11-02");
+
+        List<Map<String, Object>> months = service.getMonthlySummaryForChart();
+
+        assertEquals(2, months.size());
+        assertEquals("2026-10", months.get(0).get("month"));
+        assertEquals(100.0, months.get(0).get("income"));
+        assertEquals(20.0, months.get(0).get("expense"));
+        assertEquals("2026-11", months.get(1).get("month"));
+        assertEquals(30.0, months.get(1).get("expense"));
+    }
+
     private Portfolio portfolioFor(String username) {
         User user = new User();
         user.setUsername(username);
