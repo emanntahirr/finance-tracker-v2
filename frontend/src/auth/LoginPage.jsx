@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from '../auth/AuthContext';
+import { API_URL } from "../config";
 
 export default function LoginPage() {
     const navigate = useNavigate();
@@ -30,7 +31,7 @@ export default function LoginPage() {
                 normalized: formData.username.toLowerCase().trim()
             });
             
-            const response = await axios.post("http://localhost:8080/auth/login", {
+            const response = await axios.post(`${API_URL}/auth/login`, {
                 username: formData.username.toLowerCase().trim(),
                 password: formData.password
             });

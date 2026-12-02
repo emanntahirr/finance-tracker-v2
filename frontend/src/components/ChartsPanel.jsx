@@ -1,6 +1,7 @@
 // src/components/ChartsPanel.jsx
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { API_URL } from "../config";
 
 export default function ChartsPanel() {
     const [chartData, setChartData] = useState({ monthly: [], categories: [] });
@@ -17,8 +18,8 @@ export default function ChartsPanel() {
             const config = { headers: { Authorization: `Bearer ${token}` } };
             
             const [monthlyRes, categoriesRes] = await Promise.all([
-                axios.get('http://localhost:8080/api/charts/monthly-bar', config),
-                axios.get('http://localhost:8080/api/charts/category-spending', config)
+                axios.get(`${API_URL}/api/charts/monthly-bar`, config),
+                axios.get(`${API_URL}/api/charts/category-spending`, config)
             ]);
 
             setChartData({
