@@ -9,6 +9,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +76,22 @@ class MarketDataServiceTest {
         service.clearCachedPrice("IBM");
         apiReturns(quote("101.00"));
         assertEquals(101.0, service.getStockPrice("IBM"));
+    }
+
+    @Test
+    void returnsAreCalculatedOldestToNewest() {
+        // api sends newest day first
+        Map<String, Object> series = new LinkedHashMap<>();
+        series.put("2026-11-03", Map.of("4. close", "121.00"));
+        series.put("2026-11-02", Map.of("4. close", "110.00"));
+        series.put("2026-11-01", Map.of("4. close", "100.00"));
+        apiReturns(Map.of("Time Series (Daily)", series));
+
+        List<Double> returns = service.getHistoricalReturns("IBM");
+
+        assertEquals(2, returns.size());
+        assertEquals(0.10, returns.get(0), 1e-9);
+        assertEquals(0.10, returns.get(1), 1e-9);
     }
 
     private void apiReturns(Map<String, Object> body) {
