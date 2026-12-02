@@ -105,8 +105,7 @@ public class InvestmentService {
 
     public Investment refreshInvestment(Long id) {
         //refressh only investment selected by user
-        Investment investment = investmentRepository.findById(id)
-        .orElseThrow(() -> new RuntimeException("Investment not found"));
+        Investment investment = getInvestmentById(id);
 
         Double latestPrice = marketDataService.getStockPrice(investment.getSymbol());
         investment.setCurrentPricePerShare(latestPrice);
