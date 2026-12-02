@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Service;
 
 import com.emantahir.finance_tracker.exception.NotFoundException;
+import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
@@ -60,7 +61,12 @@ public class InvestmentService {
         investment.setSymbol(symbol);
         investment.setPortfolio(getCurrentUserPortfolio());
 
-        double currentPrice = marketDataService.getStockPrice(symbol);
+        // never buy at a made up price
+        Double currentPrice = marketDataService.getStockPrice(symbol);
+        if (currentPrice == null) {
+            throw new PriceUnavailableException("Couldn't get a live price for " + symbol
+                + ". Check the symbol or try again in a minute.");
+        }
         investment.setPurchasePricePerShare(currentPrice);
         investment.setCurrentPricePerShare(currentPrice);
 
@@ -70,30 +76,27 @@ public class InvestmentService {
 
     public List<Investment> getAllInvestments() {
         List<Investment> investments = investmentRepository.findByPortfolio(getCurrentUserPortfolio());
-    // for loop to update price for each investment.
-    // if api fails, fall back to purchase price
-    for (Investment inv : investments) {
-        try {
-            Double latestPrice = marketDataService.getStockPrice(inv.getSymbol()); // in case api fails
-            if (latestPrice == null || latestPrice <= 0) {
-                latestPrice = inv.getPurchasePricePerShare();
-            }
-            inv.setCurrentPricePerShare(latestPrice);
-        } catch (Exception e) {
-            System.err.println("Error fetching price for " + inv.getSymbol() + ": " + e.getMessage());
-            inv.setCurrentPricePerShare(inv.getPurchasePricePerShare());
+        for (Investment inv : investments) {
+            applyLatestPrice(inv);
         }
+        return investments;
     }
 
-    return investments;
-}
+    // if api fails, fall back to purchase price
+    private void applyLatestPrice(Investment inv) {
+        Double latestPrice = marketDataService.getStockPrice(inv.getSymbol());
+        if (latestPrice == null || latestPrice <= 0) {
+            latestPrice = inv.getPurchasePricePerShare();
+        }
+        inv.setCurrentPricePerShare(latestPrice);
+    }
 
     public Investment refreshInvestment(Long id) {
         //refressh only investment selected by user
         Investment investment = getInvestmentById(id);
 
-        Double latestPrice = marketDataService.getStockPrice(investment.getSymbol());
-        investment.setCurrentPricePerShare(latestPrice);
+        marketDataService.clearCachedPrice(investment.getSymbol());
+        applyLatestPrice(investment);
 
         return investmentRepository.save(investment);
     }
