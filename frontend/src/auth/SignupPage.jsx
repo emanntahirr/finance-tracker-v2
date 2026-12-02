@@ -36,7 +36,7 @@ export default function SignupPage() {
                 navigate("/login");
             }, 2000);
         } catch (err) {
-            setError(err.response?.data || "Registration failed. Try different credentials.");
+            setError(err.response?.data?.message || err.response?.data || "Registration failed. Try different credentials.");
         } finally {
             setLoading(false);
         }

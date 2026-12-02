@@ -1,5 +1,7 @@
 package com.emantahir.finance_tracker.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.Transaction;
@@ -8,14 +10,19 @@ import java.util.*;
 
 @Service
 public class ChartService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChartService.class);
     
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
+    private final CurrentUserService currentUserService;
     
     public ChartService(TransactionService transactionService, 
-                        TransactionRepository transactionRepository) {
+                        TransactionRepository transactionRepository,
+                        CurrentUserService currentUserService) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
+        this.currentUserService = currentUserService;
     }
     
     public List<Map<String, Object>> getMonthlyIncomeExpenseBarChart() {
@@ -29,7 +36,7 @@ public class ChartService {
             
         } catch (Exception e) {
             // Fallback to Java processing if SQL fails
-            System.out.println("SQL aggregation failed, using Java fallback: " + e.getMessage());
+            log.debug("SQL aggregation failed, using Java fallback: {}", e.getMessage());
             return getMonthlyIncomeExpenseBarChartJavaFallback();
         }
     }
@@ -155,17 +162,7 @@ public class ChartService {
     }
 
     private Portfolio getCurrentUserPortfolio() {
-        try {
-            List<Transaction> transactions = transactionService.getAllTransactions();
-            if (!transactions.isEmpty()) {
-                return transactions.get(0).getPortfolio();
-            } else {
-                throw new RuntimeException("No transactions found for current user");
-            }
-        } catch (Exception e) {
-            System.out.println("Error getting portfolio: " + e.getMessage());
-            throw new RuntimeException("Could not get user portfolio: " + e.getMessage());
-        }
+        return currentUserService.getPortfolio();
     }
     
     private String getMonthKey(java.time.LocalDate date) {

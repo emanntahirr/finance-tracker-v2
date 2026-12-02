@@ -1,80 +1,63 @@
 package com.emantahir.finance_tracker.service;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.stereotype.Service;
 
+import com.emantahir.finance_tracker.exception.NotFoundException;
+import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
-import com.emantahir.finance_tracker.model.User;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
-import com.emantahir.finance_tracker.repository.PortfolioRepository;
-import com.emantahir.finance_tracker.repository.UserRepository;
 import com.emantahir.finance_tracker.util.RiskCalculator;
-import com.emantahir.finance_tracker.util.SecurityUtil;
 
 @Service
 public class InvestmentService {
 
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
-    private final UserRepository userRepository;
-    private final PortfolioRepository portfolioRepository;
-    private final SecurityUtil securityUtil;
-
-    // tracks global refresh time used for caching expensive API calls
-    private final AtomicReference<Instant> lastRefreshTime = new AtomicReference<>(Instant.EPOCH);
-    private final ConcurrentMap<String, Instant> userLastRefresh = new ConcurrentHashMap<>();
+    private final CurrentUserService currentUserService;
 
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
-        UserRepository userRepository,
-        PortfolioRepository portfolioRepository,
-        SecurityUtil securityUtil)
+        CurrentUserService currentUserService)
 
         {
         this.investmentRepository = investmentRepository;
         this.marketDataService = marketDataService;
-        this.userRepository = userRepository;
-        this.portfolioRepository = portfolioRepository;
-        this.securityUtil = securityUtil;
+        this.currentUserService = currentUserService;
     }
     /**
      * useful for when frontend wants up to date data immediately
      * dont need to wait for caching intervals
      */
     public void forceRefresh() {
-    String username = securityUtil.getCurrentUserUsername();
-    refreshAllInvestments();
-    userLastRefresh.put(username, Instant.now());
-}
+        for (Investment inv : investmentRepository.findByPortfolio(getCurrentUserPortfolio())) {
+            marketDataService.clearCachedPrice(inv.getSymbol());
+        }
+    }
 
     /**
      * helper to fetch the logged in users portfolio
      */
     private Portfolio getCurrentUserPortfolio() {
-        String username = securityUtil.getCurrentUserUsername();
-
-        User currentUser = userRepository.findByUsernameIgnoreCase(username)
-            .orElseThrow(() -> new RuntimeException("User not found: " + username));
-
-        return portfolioRepository.findByUser(currentUser)
-            .orElseThrow(() -> new RuntimeException("Portfolio not found for user: " + username));
+        return currentUserService.getPortfolio();
     }
 
     public Investment createInvestment(Investment investment) {
         // make sure symbol is consistent and uppercased
         String symbol = investment.getSymbol().toUpperCase();
-        double shares = investment.getShares();
+        investment.setSymbol(symbol);
+        investment.setPortfolio(getCurrentUserPortfolio());
 
-        double currentPrice = marketDataService.getStockPrice(symbol);
+        // never buy at a made up price
+        Double currentPrice = marketDataService.getStockPrice(symbol);
+        if (currentPrice == null) {
+            throw new PriceUnavailableException("Couldn't get a live price for " + symbol
+                + ". Check the symbol or try again in a minute.");
+        }
         investment.setPurchasePricePerShare(currentPrice);
         investment.setCurrentPricePerShare(currentPrice);
 
@@ -84,31 +67,27 @@ public class InvestmentService {
 
     public List<Investment> getAllInvestments() {
         List<Investment> investments = investmentRepository.findByPortfolio(getCurrentUserPortfolio());
-    // for loop to update price for each investment.
-    // if api fails, fall back to purchase price
-    for (Investment inv : investments) {
-        try {
-            Double latestPrice = marketDataService.getStockPrice(inv.getSymbol()); // in case api fails
-            if (latestPrice == null || latestPrice <= 0) {
-                latestPrice = inv.getPurchasePricePerShare();
-            }
-            inv.setCurrentPricePerShare(latestPrice);
-        } catch (Exception e) {
-            System.err.println("Error fetching price for " + inv.getSymbol() + ": " + e.getMessage());
-            inv.setCurrentPricePerShare(inv.getPurchasePricePerShare());
+        for (Investment inv : investments) {
+            applyLatestPrice(inv);
         }
+        return investments;
     }
 
-    return investments;
-}
+    // if api fails, fall back to purchase price
+    private void applyLatestPrice(Investment inv) {
+        Double latestPrice = marketDataService.getStockPrice(inv.getSymbol());
+        if (latestPrice == null || latestPrice <= 0) {
+            latestPrice = inv.getPurchasePricePerShare();
+        }
+        inv.setCurrentPricePerShare(latestPrice);
+    }
 
     public Investment refreshInvestment(Long id) {
         //refressh only investment selected by user
-        Investment investment = investmentRepository.findById(id)
-        .orElseThrow(() -> new RuntimeException("Investment not found"));
+        Investment investment = getInvestmentById(id);
 
-        Double latestPrice = marketDataService.getStockPrice(investment.getSymbol());
-        investment.setCurrentPricePerShare(latestPrice);
+        marketDataService.clearCachedPrice(investment.getSymbol());
+        applyLatestPrice(investment);
 
         return investmentRepository.save(investment);
     }
@@ -149,32 +128,15 @@ public class InvestmentService {
     }
 
     public Map<String, Double> getAssetAllocationSummary() {
-    String username = securityUtil.getCurrentUserUsername();
-    Instant now = Instant.now();
+        // prices are cached in MarketDataService so this doesnt hit the api every time
+        Map<String, Double> assetAllocation = new HashMap<>();
 
-    Instant lastRefresh = userLastRefresh.getOrDefault(username, Instant.EPOCH);
+        for (Investment investment : getAllInvestments()) {
+            String symbol = investment.getSymbol();
+            Double currentValue = investment.getCurrentValue();
 
-    boolean shouldRefresh = Duration.between(lastRefresh, now).toMinutes() > 60;
-
-    List<Investment> investments;
-
-    if (shouldRefresh) {
-        System.out.println("Refreshing investments for " + username);
-        investments = refreshAllInvestments();
-        userLastRefresh.put(username, now);
-    } else {
-        System.out.println("Using cached investments for " + username);
-        investments = getAllInvestments();
-    }
-
-    Map<String, Double> assetAllocation = new HashMap<>();
-
-    for (Investment investment : investments) {
-        String symbol = investment.getSymbol();
-        Double currentValue = investment.getCurrentValue();
-
-        if (currentValue != null && currentValue > 0) {
-            assetAllocation.merge(symbol, currentValue, Double::sum);
+            if (currentValue != null && currentValue > 0) {
+                assetAllocation.merge(symbol, currentValue, Double::sum);
             }
         }
         return assetAllocation;
@@ -198,6 +160,6 @@ public class InvestmentService {
 
         return investmentRepository.findById(id)
             .filter(inv -> inv.getPortfolio().getId().equals(portfolio.getId()))
-            .orElseThrow(() -> new RuntimeException("Investment not found or not owned by user"));
+            .orElseThrow(() -> new NotFoundException("Investment not found or not owned by user"));
     }
 }

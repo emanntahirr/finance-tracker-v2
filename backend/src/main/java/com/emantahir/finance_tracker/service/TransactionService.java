@@ -10,76 +10,37 @@ import org.springframework.stereotype.Service;
 
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.Transaction;
-import com.emantahir.finance_tracker.model.User;
-import com.emantahir.finance_tracker.repository.PortfolioRepository;
 import com.emantahir.finance_tracker.repository.TransactionRepository;
-import com.emantahir.finance_tracker.repository.UserRepository;
-import com.emantahir.finance_tracker.util.SecurityUtil;
 
 
 @Service
 public class TransactionService {
 
     private final TransactionRepository repository;
-    private final UserRepository userRepository;
-    private final PortfolioRepository portfolioRepository;
-    private final SecurityUtil securityUtil;
+    private final CurrentUserService currentUserService;
 
 
     public TransactionService(TransactionRepository repository,
-        UserRepository userRepository,
-        PortfolioRepository portfolioRepository,
-        SecurityUtil securityUtil)
+        CurrentUserService currentUserService)
     {
         this.repository = repository;
-        this.userRepository = userRepository;
-        this.portfolioRepository = portfolioRepository;
-        this.securityUtil = securityUtil;
+        this.currentUserService = currentUserService;
     }
     /**
      * Fetches transactions only for the currently authenticated user's portfolio.
      * Keeps all transaction access scoped to the owner.
      */
     private List<Transaction> getAuthenticatedUserTransactions() {
-    
-    String username = securityUtil.getCurrentUserUsername();
-
-    User currentUser = userRepository.findByUsernameIgnoreCase(username)
-        .orElseThrow(() -> new RuntimeException("User not found: " + username));
-
-    Portfolio portfolio = portfolioRepository.findByUser(currentUser)
-        .orElseThrow(() -> new RuntimeException("Portfolio not found for user: " + username));
-
-    return repository.findByPortfolio(portfolio);
-}
+        return repository.findByPortfolio(getCurrentUserPortfolio());
+    }
 
     public List<Transaction> getAllTransactions() {
-        
-        String username = securityUtil.getCurrentUserUsername();
-
-        User currentUser = userRepository.findByUsernameIgnoreCase(username)
-            .orElseThrow(() -> new RuntimeException("User not found"));
-
-        Portfolio portfolio = portfolioRepository.findByUser(currentUser)
-            .orElseThrow(() -> new RuntimeException("Portfolio not found for user"));
-
         return getAuthenticatedUserTransactions();
     }
-    /**
-     * Convenience method for repeatedly accessing the user's portfolio.
-     * Avoids duplicating lookup logic everywhere.
-     */
+
     private Portfolio getCurrentUserPortfolio() {
-    String username = securityUtil.getCurrentUserUsername();
-
-    User currentUser = userRepository.findByUsernameIgnoreCase(username)
-        .orElseThrow(() -> new RuntimeException("User not found: " + username));
-
-    Portfolio userPortfolio = portfolioRepository.findByUser(currentUser)
-        .orElseThrow(() -> new RuntimeException("Portfolio not found for user: " + username));
-        
-    return userPortfolio;
-}
+        return currentUserService.getPortfolio();
+    }
 /**
      * Associates the transaction with the user's portfolio
      * so multi-user separation stays intact.

@@ -96,7 +96,7 @@ public class GamificationService {
         int level = points / 100;
         int pointsIntoLevel = points % 100;
         int pointsToNext = 100 - pointsIntoLevel;
-        int percent = (int) Math.round((pointsIntoLevel / 100) * 100);
+        int percent = (int) Math.round((pointsIntoLevel / 100.0) * 100);
         return new Progress(
             level,
             pointsIntoLevel,

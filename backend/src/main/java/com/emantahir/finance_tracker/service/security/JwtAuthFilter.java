@@ -2,12 +2,17 @@ package com.emantahir.finance_tracker.service.security;
 
 import java.io.IOException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+
+import io.jsonwebtoken.JwtException;
 
 import com.emantahir.finance_tracker.util.JwtService;
 
@@ -18,6 +23,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
 
     private final JwtService jwtService;
     private final UserDetailServiceImpl userDetailsService;
@@ -31,12 +38,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-                System.out.println("=== JWT FILTER DEBUG ===");
-                System.out.println("Request URI: " + request.getRequestURI());
-
-
         final String authHeader = request.getHeader("Authorization");
-        System.out.println("Auth Header: " + authHeader);
 
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             filterChain.doFilter(request, response);
@@ -44,33 +46,34 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         String token = authHeader.substring(7);
-        String username = jwtService.extractUsername(token);
-        System.out.println("DEBUG: Extracted username: " + username);
+        String username;
+        try {
+            username = jwtService.extractUsername(token);
+        } catch (JwtException | IllegalArgumentException e) {
+            // expired or tampered token, treat the request as logged out
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            System.out.println("DEBUG: Loading user details for: " + username);
             try {
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                System.out.println("DEBUG: User authorities: " + userDetails.getAuthorities());
 
-            if (jwtService.isTokenValid(token, userDetails)) {
-                System.out.println("DEBUG: Token is valid, setting authentication");
-                UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
-                    userDetails,
-                    null,
-                    userDetails.getAuthorities()
-                );
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authToken);System.out.println("DEBUG: Authentication set successfully");
-            } else {
-                System.out.println("DEBUG: Token is INVALID");
+                if (jwtService.isTokenValid(token, userDetails)) {
+                    UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
+                        userDetails,
+                        null,
+                        userDetails.getAuthorities()
+                    );
+                    authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authToken);
+                }
+            } catch (UsernameNotFoundException e) {
+                // token for a user that no longer exists
+                log.debug("Token user not found: {}", username);
             }
-        } catch (Exception e) {
-            System.out.println("DEBUG: Error loading user: " + e.getMessage());
-            e.printStackTrace();
         }
-    }
 
-    filterChain.doFilter(request, response);
-}
+        filterChain.doFilter(request, response);
+    }
 }
