@@ -2,13 +2,17 @@ package com.emantahir.finance_tracker.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
@@ -52,6 +56,13 @@ class CreateInvestmentTest {
         assertEquals(250.0, saved.getPurchasePricePerShare());
         assertEquals(500.0, saved.getTotalCostBasis());
         assertEquals(0.0, saved.getProfitLoss());
+    }
+
+    @Test
+    void noPriceMeansNoPurchase() {
+        when(marketDataService.getStockPrice("NOTREAL")).thenReturn(null);
+        assertThrows(PriceUnavailableException.class, () -> service.createInvestment(buy("NOTREAL", 1.0)));
+        verify(investmentRepository, never()).save(any(Investment.class));
     }
 
     private Investment buy(String symbol, double shares) {
