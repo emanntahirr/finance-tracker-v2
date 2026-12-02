@@ -2,8 +2,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from '../auth/AuthContext';
+import { API_URL } from "../config";
 
-const API_BASE_URL = 'http://localhost:8080/api';
+const API_BASE_URL = `${API_URL}/api`;
 
 export const useFinanceAPI = () => {
     const [transactions, setTransactions] = useState([]);
