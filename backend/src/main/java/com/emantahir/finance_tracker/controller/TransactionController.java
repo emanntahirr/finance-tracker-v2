@@ -6,7 +6,6 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -65,15 +64,7 @@ public class TransactionController {
     @PreAuthorize("hasRole('USER')")
     public ResponseEntity<Transaction> addTransaction(@RequestBody Transaction transaction) {
 
-        System.out.println("Authenticated user: " + SecurityContextHolder.getContext().getAuthentication());
-        
         Transaction savedTransaction = service.addTransaction(transaction);
         return ResponseEntity.status(HttpStatus.CREATED).body(savedTransaction);
     }
-
-    @GetMapping("/chart/simple-test")
-    public String simpleTest() {
-    System.out.println("=== SIMPLE TEST ENDPOINT HIT ===");
-    return "This is a simple test - no security, no service calls";
-}
 }
