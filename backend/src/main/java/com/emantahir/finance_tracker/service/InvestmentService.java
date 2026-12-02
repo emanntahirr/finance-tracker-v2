@@ -1,12 +1,7 @@
 package com.emantahir.finance_tracker.service;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.stereotype.Service;
 
@@ -24,10 +19,6 @@ public class InvestmentService {
     private final MarketDataService marketDataService;
     private final CurrentUserService currentUserService;
 
-    // tracks global refresh time used for caching expensive API calls
-    private final AtomicReference<Instant> lastRefreshTime = new AtomicReference<>(Instant.EPOCH);
-    private final ConcurrentMap<String, Instant> userLastRefresh = new ConcurrentHashMap<>();
-
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
@@ -43,10 +34,10 @@ public class InvestmentService {
      * dont need to wait for caching intervals
      */
     public void forceRefresh() {
-    String username = currentUserService.getUsername();
-    refreshAllInvestments();
-    userLastRefresh.put(username, Instant.now());
-}
+        for (Investment inv : investmentRepository.findByPortfolio(getCurrentUserPortfolio())) {
+            marketDataService.clearCachedPrice(inv.getSymbol());
+        }
+    }
 
     /**
      * helper to fetch the logged in users portfolio
@@ -137,32 +128,15 @@ public class InvestmentService {
     }
 
     public Map<String, Double> getAssetAllocationSummary() {
-    String username = currentUserService.getUsername();
-    Instant now = Instant.now();
+        // prices are cached in MarketDataService so this doesnt hit the api every time
+        Map<String, Double> assetAllocation = new HashMap<>();
 
-    Instant lastRefresh = userLastRefresh.getOrDefault(username, Instant.EPOCH);
+        for (Investment investment : getAllInvestments()) {
+            String symbol = investment.getSymbol();
+            Double currentValue = investment.getCurrentValue();
 
-    boolean shouldRefresh = Duration.between(lastRefresh, now).toMinutes() > 60;
-
-    List<Investment> investments;
-
-    if (shouldRefresh) {
-        System.out.println("Refreshing investments for " + username);
-        investments = refreshAllInvestments();
-        userLastRefresh.put(username, now);
-    } else {
-        System.out.println("Using cached investments for " + username);
-        investments = getAllInvestments();
-    }
-
-    Map<String, Double> assetAllocation = new HashMap<>();
-
-    for (Investment investment : investments) {
-        String symbol = investment.getSymbol();
-        Double currentValue = investment.getCurrentValue();
-
-        if (currentValue != null && currentValue > 0) {
-            assetAllocation.merge(symbol, currentValue, Double::sum);
+            if (currentValue != null && currentValue > 0) {
+                assetAllocation.merge(symbol, currentValue, Double::sum);
             }
         }
         return assetAllocation;
