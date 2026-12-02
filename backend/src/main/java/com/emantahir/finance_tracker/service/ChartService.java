@@ -11,11 +11,14 @@ public class ChartService {
     
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
+    private final CurrentUserService currentUserService;
     
     public ChartService(TransactionService transactionService, 
-                        TransactionRepository transactionRepository) {
+                        TransactionRepository transactionRepository,
+                        CurrentUserService currentUserService) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
+        this.currentUserService = currentUserService;
     }
     
     public List<Map<String, Object>> getMonthlyIncomeExpenseBarChart() {
@@ -155,17 +158,7 @@ public class ChartService {
     }
 
     private Portfolio getCurrentUserPortfolio() {
-        try {
-            List<Transaction> transactions = transactionService.getAllTransactions();
-            if (!transactions.isEmpty()) {
-                return transactions.get(0).getPortfolio();
-            } else {
-                throw new RuntimeException("No transactions found for current user");
-            }
-        } catch (Exception e) {
-            System.out.println("Error getting portfolio: " + e.getMessage());
-            throw new RuntimeException("Could not get user portfolio: " + e.getMessage());
-        }
+        return currentUserService.getPortfolio();
     }
     
     private String getMonthKey(java.time.LocalDate date) {
