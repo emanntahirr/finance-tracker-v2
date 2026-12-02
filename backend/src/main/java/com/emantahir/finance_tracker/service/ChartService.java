@@ -1,5 +1,7 @@
 package com.emantahir.finance_tracker.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.Transaction;
@@ -8,6 +10,8 @@ import java.util.*;
 
 @Service
 public class ChartService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChartService.class);
     
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
@@ -32,7 +36,7 @@ public class ChartService {
             
         } catch (Exception e) {
             // Fallback to Java processing if SQL fails
-            System.out.println("SQL aggregation failed, using Java fallback: " + e.getMessage());
+            log.debug("SQL aggregation failed, using Java fallback: {}", e.getMessage());
             return getMonthlyIncomeExpenseBarChartJavaFallback();
         }
     }

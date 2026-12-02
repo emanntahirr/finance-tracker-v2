@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -16,6 +18,8 @@ import org.springframework.web.client.RestTemplate;
 
 @Service
 public class MarketDataService {
+
+    private static final Logger log = LoggerFactory.getLogger(MarketDataService.class);
 
     @Value("${alphavantage.api.key}")
     private String apiKey;
@@ -74,13 +78,13 @@ public class MarketDataService {
             
             // check for API-side errors
             if (response != null && response.containsKey("Error Message")) {
-                System.err.println("Alpha Vantage API Error: " + response.get("Error Message"));
+                log.warn("Alpha Vantage API Error: {}", response.get("Error Message"));
                 return null;
             }
 
             // alpha vantage sends a Note/Information message instead of data when we hit the rate limit
             if (response != null && (response.containsKey("Note") || response.containsKey("Information"))) {
-                System.err.println("Alpha Vantage rate limit hit for " + symbol);
+                log.warn("Alpha Vantage rate limit hit for {}", symbol);
                 return null;
             }
 
@@ -92,7 +96,7 @@ public class MarketDataService {
                     String priceStr = (String) quote.get("05. price");
                     // zero or null means the symbol wasnt valid
                     if (priceStr == null || Double.parseDouble(priceStr) == 0.0) {
-                        System.err.println("Stock symbol '" + symbol + "' not found or returned 0.0 price.");
+                        log.warn("Stock symbol '{}' not found or returned 0.0 price.", symbol);
                         return null;
                     }
                     
@@ -100,9 +104,9 @@ public class MarketDataService {
                 }
             }
         } catch (HttpClientErrorException e) {
-            System.err.println("HTTP Client Error: " + e.getStatusCode());
+            log.warn("HTTP Client Error: {}", e.getStatusCode());
         } catch (Exception e) {
-            System.err.println("Unexpected Error fetching stock price: " + e.getMessage());
+            log.warn("Unexpected Error fetching stock price: {}", e.getMessage());
         }
         
         return null;
@@ -121,7 +125,7 @@ public List<Double> getHistoricalReturns(String symbol) {
         Map<String, Object> response = restTemplate.getForObject(url, Map.class);
         // If API returns no data, keep using our fallback to avoid crashing the feature
         if (response == null || !response.containsKey("Time Series (Daily)")) {
-            System.err.println("Alpha Vantage API returned no data for symbol: " + symbol);
+            log.warn("Alpha Vantage API returned no data for symbol: {}", symbol);
             return fallbackReturns;
         }
 
@@ -156,7 +160,7 @@ public List<Double> getHistoricalReturns(String symbol) {
         return returns.isEmpty() ? fallbackReturns : returns;
 
     } catch (Exception e) {
-        System.err.println("Error fetching historical data for " + symbol + ": " + e.getMessage());
+        log.warn("Error fetching historical data for {}: {}", symbol, e.getMessage());
         return fallbackReturns;
     }
 }
