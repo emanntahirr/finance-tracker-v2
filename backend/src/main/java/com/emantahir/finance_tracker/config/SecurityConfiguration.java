@@ -74,7 +74,7 @@ public class SecurityConfiguration {
     .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
     .exceptionHandling(ex -> ex.authenticationEntryPoint(authenticationEntryPoint()))
     .authorizeHttpRequests(auth -> auth
-        .requestMatchers("/auth/**", "/h2-console/**").permitAll()
+        .requestMatchers("/auth/**", "/h2-console/**", "/error").permitAll()
         .requestMatchers("/api/**").authenticated()
         .anyRequest().authenticated()
     )
