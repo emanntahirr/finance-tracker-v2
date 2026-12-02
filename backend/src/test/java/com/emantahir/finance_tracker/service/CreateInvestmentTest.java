@@ -6,46 +6,32 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.util.Optional;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
-import com.emantahir.finance_tracker.model.User;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
-import com.emantahir.finance_tracker.repository.PortfolioRepository;
-import com.emantahir.finance_tracker.repository.UserRepository;
-import com.emantahir.finance_tracker.util.SecurityUtil;
 
 class CreateInvestmentTest {
 
     private final InvestmentRepository investmentRepository = mock(InvestmentRepository.class);
     private final MarketDataService marketDataService = mock(MarketDataService.class);
-    private final UserRepository userRepository = mock(UserRepository.class);
-    private final PortfolioRepository portfolioRepository = mock(PortfolioRepository.class);
-    private final SecurityUtil securityUtil = mock(SecurityUtil.class);
+    private final CurrentUserService currentUserService = mock(CurrentUserService.class);
 
     private InvestmentService service;
     private Portfolio portfolio;
 
     @BeforeEach
     void setUp() {
-        User user = new User();
-        user.setUsername("eman");
         portfolio = new Portfolio();
         portfolio.setId(1L);
-        portfolio.setUser(user);
 
-        when(securityUtil.getCurrentUserUsername()).thenReturn("eman");
-        when(userRepository.findByUsernameIgnoreCase("eman")).thenReturn(Optional.of(user));
-        when(portfolioRepository.findByUser(user)).thenReturn(Optional.of(portfolio));
+        when(currentUserService.getPortfolio()).thenReturn(portfolio);
         when(marketDataService.getStockPrice("IBM")).thenReturn(250.0);
         when(investmentRepository.save(any(Investment.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service = new InvestmentService(investmentRepository, marketDataService,
-            userRepository, portfolioRepository, securityUtil);
+        service = new InvestmentService(investmentRepository, marketDataService, currentUserService);
     }
 
     @Test

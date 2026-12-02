@@ -12,21 +12,15 @@ import org.springframework.stereotype.Service;
 
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
-import com.emantahir.finance_tracker.model.User;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
-import com.emantahir.finance_tracker.repository.PortfolioRepository;
-import com.emantahir.finance_tracker.repository.UserRepository;
 import com.emantahir.finance_tracker.util.RiskCalculator;
-import com.emantahir.finance_tracker.util.SecurityUtil;
 
 @Service
 public class InvestmentService {
 
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
-    private final UserRepository userRepository;
-    private final PortfolioRepository portfolioRepository;
-    private final SecurityUtil securityUtil;
+    private final CurrentUserService currentUserService;
 
     // tracks global refresh time used for caching expensive API calls
     private final AtomicReference<Instant> lastRefreshTime = new AtomicReference<>(Instant.EPOCH);
@@ -35,23 +29,19 @@ public class InvestmentService {
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
-        UserRepository userRepository,
-        PortfolioRepository portfolioRepository,
-        SecurityUtil securityUtil)
+        CurrentUserService currentUserService)
 
         {
         this.investmentRepository = investmentRepository;
         this.marketDataService = marketDataService;
-        this.userRepository = userRepository;
-        this.portfolioRepository = portfolioRepository;
-        this.securityUtil = securityUtil;
+        this.currentUserService = currentUserService;
     }
     /**
      * useful for when frontend wants up to date data immediately
      * dont need to wait for caching intervals
      */
     public void forceRefresh() {
-    String username = securityUtil.getCurrentUserUsername();
+    String username = currentUserService.getUsername();
     refreshAllInvestments();
     userLastRefresh.put(username, Instant.now());
 }
@@ -60,13 +50,7 @@ public class InvestmentService {
      * helper to fetch the logged in users portfolio
      */
     private Portfolio getCurrentUserPortfolio() {
-        String username = securityUtil.getCurrentUserUsername();
-
-        User currentUser = userRepository.findByUsernameIgnoreCase(username)
-            .orElseThrow(() -> new RuntimeException("User not found: " + username));
-
-        return portfolioRepository.findByUser(currentUser)
-            .orElseThrow(() -> new RuntimeException("Portfolio not found for user: " + username));
+        return currentUserService.getPortfolio();
     }
 
     public Investment createInvestment(Investment investment) {
@@ -149,7 +133,7 @@ public class InvestmentService {
     }
 
     public Map<String, Double> getAssetAllocationSummary() {
-    String username = securityUtil.getCurrentUserUsername();
+    String username = currentUserService.getUsername();
     Instant now = Instant.now();
 
     Instant lastRefresh = userLastRefresh.getOrDefault(username, Instant.EPOCH);
