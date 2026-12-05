@@ -197,16 +197,24 @@ public class InvestmentService {
             }
         }
 
-        Double totalProfitLoss = totalMarketValue - totalCostBasis;
-        
+        // unrealised: what you'd make selling everything now. realised: already locked in by past sells
+        Double unrealisedProfitLoss = totalMarketValue - totalCostBasis;
+        Double realisedProfitLoss = tradeRepository.findByPortfolioOrderByExecutedAtAsc(getCurrentUserPortfolio()).stream()
+            .map(Trade::getRealisedProfitLoss)
+            .filter(pl -> pl != null)
+            .mapToDouble(Double::doubleValue)
+            .sum();
+
         Map<String, Double> summary = new HashMap<>();
         summary.put("totalMarketValue", totalMarketValue);
         summary.put("totalCommittedCapital", totalCostBasis);
-        summary.put("totalProfitLoss", totalProfitLoss);
+        summary.put("unrealisedProfitLoss", unrealisedProfitLoss);
+        summary.put("realisedProfitLoss", realisedProfitLoss);
+        summary.put("totalProfitLoss", unrealisedProfitLoss + realisedProfitLoss);
         
-        // Calculate percentage change
+        // percentage change on what you currently hold
         Double percentageChange = (totalCostBasis > 0)
-            ? (totalProfitLoss / totalCostBasis) * 100
+            ? (unrealisedProfitLoss / totalCostBasis) * 100
             : 0.0;
             
         summary.put("percentageChange", percentageChange);
