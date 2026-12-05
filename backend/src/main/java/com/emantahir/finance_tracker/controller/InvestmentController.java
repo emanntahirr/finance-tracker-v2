@@ -3,6 +3,7 @@ package com.emantahir.finance_tracker.controller;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
+import com.emantahir.finance_tracker.dto.SellRequest;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Trade;
 import com.emantahir.finance_tracker.service.InvestmentService;
@@ -30,6 +34,11 @@ public class InvestmentController {
     public ResponseEntity<Investment> createInvestment(@RequestBody Investment investment) {
         Investment newInvestment = investmentService.createInvestment(investment);
         return ResponseEntity.ok(newInvestment);
+    }
+
+    @PostMapping("/sell")
+    public ResponseEntity<Trade> sell(@RequestBody @Valid SellRequest request) {
+        return ResponseEntity.ok(investmentService.sell(request.getSymbol(), request.getShares()));
     }
 
     @GetMapping("/trades")

@@ -23,6 +23,9 @@ public class InvestmentService {
     // category used for money moving between your balance and investments
     public static final String INVESTMENT_CATEGORY = "Investment";
 
+    // shares are doubles so allow for tiny rounding errors when comparing
+    private static final double SHARE_TOLERANCE = 1e-9;
+
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
     private final CurrentUserService currentUserService;
@@ -94,6 +97,60 @@ public class InvestmentService {
         return saved;
     }
 
+
+    /**
+     * sells shares of a symbol, using up the oldest purchases first (FIFO).
+     * the money goes back into your balance and the profit or loss is locked in on the trade
+     */
+    @Transactional
+    public Trade sell(String symbol, double shares) {
+        if (shares <= 0) {
+            throw new IllegalArgumentException("Shares must be more than 0");
+        }
+        symbol = symbol.trim().toUpperCase();
+        Portfolio portfolio = getCurrentUserPortfolio();
+
+        List<Investment> lots = investmentRepository.findByPortfolioAndSymbolOrderByPurchaseDateAscIdAsc(portfolio, symbol);
+        double owned = lots.stream().mapToDouble(Investment::getShares).sum();
+        if (shares > owned + SHARE_TOLERANCE) {
+            throw new IllegalArgumentException(String.format("You only own %s shares of %s", formatShares(owned), symbol));
+        }
+
+        Double price = marketDataService.getStockPrice(symbol);
+        if (price == null) {
+            throw new PriceUnavailableException("Couldn't get a live price for " + symbol + ". Try again in a minute.");
+        }
+
+        // walk through the lots oldest first until we've sold enough
+        double remaining = shares;
+        double costOfSharesSold = 0;
+        for (Investment lot : lots) {
+            if (remaining <= SHARE_TOLERANCE) break;
+
+            double take = Math.min(lot.getShares(), remaining);
+            costOfSharesSold += take * lot.getPurchasePricePerShare();
+            remaining -= take;
+
+            double left = lot.getShares() - take;
+            if (left <= SHARE_TOLERANCE) {
+                investmentRepository.delete(lot);
+            } else {
+                lot.setShares(left);
+                investmentRepository.save(lot);
+            }
+        }
+
+        double proceeds = shares * price;
+        transactionService.addTransaction(new Transaction(proceeds, INVESTMENT_CATEGORY, LocalDate.now()));
+
+        Trade trade = new Trade(portfolio, Trade.Side.SELL, symbol, shares, price);
+        trade.setRealisedProfitLoss(proceeds - costOfSharesSold);
+        return tradeRepository.save(trade);
+    }
+
+    private String formatShares(double shares) {
+        return shares == Math.floor(shares) ? String.valueOf((long) shares) : String.valueOf(shares);
+    }
 
     public List<Investment> getAllInvestments() {
         List<Investment> investments = investmentRepository.findByPortfolio(getCurrentUserPortfolio());
