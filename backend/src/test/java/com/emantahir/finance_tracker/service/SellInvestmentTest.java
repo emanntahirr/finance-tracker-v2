@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -119,6 +120,24 @@ class SellInvestmentTest {
         when(marketDataService.getStockPrice("IBM")).thenReturn(null);
         assertThrows(PriceUnavailableException.class, () -> service.sell("IBM", 1.0));
         verify(investmentRepository, never()).delete(any(Investment.class));
+    }
+
+    @Test
+    void summarySplitsRealisedAndUnrealised() {
+        // one earlier sale made 40, still holding both lots now priced at 200
+        Trade pastSale = new Trade(portfolio, Trade.Side.SELL, "IBM", 1.0, 140.0);
+        pastSale.setRealisedProfitLoss(40.0);
+        Trade pastBuy = new Trade(portfolio, Trade.Side.BUY, "IBM", 1.0, 100.0);
+        when(tradeRepository.findByPortfolioOrderByExecutedAtAsc(portfolio)).thenReturn(List.of(pastBuy, pastSale));
+        when(investmentRepository.findByPortfolio(portfolio)).thenReturn(List.of(oldLot, newLot));
+
+        Map<String, Double> summary = service.getPortfolioSummary();
+
+        // holdings cost 650, worth 1000
+        assertEquals(350.0, summary.get("unrealisedProfitLoss"));
+        assertEquals(40.0, summary.get("realisedProfitLoss"));
+        assertEquals(390.0, summary.get("totalProfitLoss"));
+        assertEquals(1000.0, summary.get("totalMarketValue"));
     }
 
     private Investment lot(double shares, double price, LocalDateTime boughtAt) {
