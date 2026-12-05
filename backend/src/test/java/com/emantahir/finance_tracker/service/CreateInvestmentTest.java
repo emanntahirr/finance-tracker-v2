@@ -17,6 +17,7 @@ import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.Trade;
+import com.emantahir.finance_tracker.model.Transaction;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
 import com.emantahir.finance_tracker.repository.TradeRepository;
 
@@ -73,6 +74,31 @@ class CreateInvestmentTest {
         assertEquals(Trade.Side.BUY, trade.getValue().getSide());
         assertEquals("IBM", trade.getValue().getSymbol());
         assertEquals(500.0, trade.getValue().getTotal());
+    }
+
+    @Test
+    void cantSpendMoreThanSaved() {
+        when(transactionService.getBalance()).thenReturn(499.99);
+
+        assertThrows(IllegalArgumentException.class, () -> service.createInvestment(buy("IBM", 2.0)));
+        verify(investmentRepository, never()).save(any(Investment.class));
+        verify(transactionService, never()).addTransaction(any(Transaction.class));
+    }
+
+    @Test
+    void buyingTakesMoneyFromBalance() {
+        service.createInvestment(buy("IBM", 2.0));
+
+        ArgumentCaptor<Transaction> expense = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionService).addTransaction(expense.capture());
+        assertEquals(-500.0, expense.getValue().getAmount());
+        assertEquals(InvestmentService.INVESTMENT_CATEGORY, expense.getValue().getCategory());
+    }
+
+    @Test
+    void sharesMustBePositive() {
+        assertThrows(IllegalArgumentException.class, () -> service.createInvestment(buy("IBM", 0.0)));
+        assertThrows(IllegalArgumentException.class, () -> service.createInvestment(buy("IBM", -1.0)));
     }
 
     @Test
