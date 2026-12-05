@@ -9,7 +9,9 @@ import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
+import com.emantahir.finance_tracker.model.Trade;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
+import com.emantahir.finance_tracker.repository.TradeRepository;
 import com.emantahir.finance_tracker.util.RiskCalculator;
 
 @Service
@@ -18,16 +20,19 @@ public class InvestmentService {
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
     private final CurrentUserService currentUserService;
+    private final TradeRepository tradeRepository;
 
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
-        CurrentUserService currentUserService)
+        CurrentUserService currentUserService,
+        TradeRepository tradeRepository)
 
         {
         this.investmentRepository = investmentRepository;
         this.marketDataService = marketDataService;
         this.currentUserService = currentUserService;
+        this.tradeRepository = tradeRepository;
     }
     /**
      * useful for when frontend wants up to date data immediately
@@ -61,7 +66,9 @@ public class InvestmentService {
         investment.setPurchasePricePerShare(currentPrice);
         investment.setCurrentPricePerShare(currentPrice);
 
-        return investmentRepository.save(investment);
+        Investment saved = investmentRepository.save(investment);
+        tradeRepository.save(new Trade(saved.getPortfolio(), Trade.Side.BUY, symbol, saved.getShares(), currentPrice));
+        return saved;
     }
 
 
@@ -154,6 +161,11 @@ public class InvestmentService {
 
         return riskLevel;
     }
+    // newest first, for the trade history list
+    public List<Trade> getTrades() {
+        return tradeRepository.findByPortfolioOrderByExecutedAtDesc(getCurrentUserPortfolio());
+    }
+
     public Investment getInvestmentById(Long id) {
         Portfolio portfolio = getCurrentUserPortfolio();
         // ensures user-specific access control at the data level.

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.emantahir.finance_tracker.model.Investment;
+import com.emantahir.finance_tracker.model.Trade;
 import com.emantahir.finance_tracker.service.InvestmentService;
 
 @RestController
@@ -29,6 +30,11 @@ public class InvestmentController {
     public ResponseEntity<Investment> createInvestment(@RequestBody Investment investment) {
         Investment newInvestment = investmentService.createInvestment(investment);
         return ResponseEntity.ok(newInvestment);
+    }
+
+    @GetMapping("/trades")
+    public List<Trade> getTrades() {
+        return investmentService.getTrades();
     }
 
     @GetMapping("/summary")
