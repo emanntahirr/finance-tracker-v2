@@ -26,6 +26,7 @@ class InvestmentOwnershipTest {
     private final MarketDataService marketDataService = mock(MarketDataService.class);
     private final CurrentUserService currentUserService = mock(CurrentUserService.class);
     private final TradeRepository tradeRepository = mock(TradeRepository.class);
+    private final TransactionService transactionService = mock(TransactionService.class);
 
     private InvestmentService service;
 
@@ -40,7 +41,7 @@ class InvestmentOwnershipTest {
         when(investmentRepository.save(any(Investment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(marketDataService.getStockPrice(anyString())).thenReturn(120.0);
 
-        service = new InvestmentService(investmentRepository, marketDataService, currentUserService, tradeRepository);
+        service = new InvestmentService(investmentRepository, marketDataService, currentUserService, tradeRepository, transactionService);
     }
 
     @Test

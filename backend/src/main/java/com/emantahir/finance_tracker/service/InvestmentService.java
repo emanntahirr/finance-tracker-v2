@@ -1,15 +1,18 @@
 package com.emantahir.finance_tracker.service;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.model.Trade;
+import com.emantahir.finance_tracker.model.Transaction;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
 import com.emantahir.finance_tracker.repository.TradeRepository;
 import com.emantahir.finance_tracker.util.RiskCalculator;
@@ -17,22 +20,28 @@ import com.emantahir.finance_tracker.util.RiskCalculator;
 @Service
 public class InvestmentService {
 
+    // category used for money moving between your balance and investments
+    public static final String INVESTMENT_CATEGORY = "Investment";
+
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
     private final CurrentUserService currentUserService;
     private final TradeRepository tradeRepository;
+    private final TransactionService transactionService;
 
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
         CurrentUserService currentUserService,
-        TradeRepository tradeRepository)
+        TradeRepository tradeRepository,
+        TransactionService transactionService)
 
         {
         this.investmentRepository = investmentRepository;
         this.marketDataService = marketDataService;
         this.currentUserService = currentUserService;
         this.tradeRepository = tradeRepository;
+        this.transactionService = transactionService;
     }
     /**
      * useful for when frontend wants up to date data immediately
@@ -51,7 +60,12 @@ public class InvestmentService {
         return currentUserService.getPortfolio();
     }
 
+    // the purchase, the trade and the money leaving your balance all succeed or none do
+    @Transactional
     public Investment createInvestment(Investment investment) {
+        if (investment.getShares() == null || investment.getShares() <= 0) {
+            throw new IllegalArgumentException("Shares must be more than 0");
+        }
         // make sure symbol is consistent and uppercased
         String symbol = investment.getSymbol().toUpperCase();
         investment.setSymbol(symbol);
@@ -63,8 +77,17 @@ public class InvestmentService {
             throw new PriceUnavailableException("Couldn't get a live price for " + symbol
                 + ". Check the symbol or try again in a minute.");
         }
+        // you can only invest money you've actually saved
+        double cost = investment.getShares() * currentPrice;
+        double balance = transactionService.getBalance();
+        if (cost > balance) {
+            throw new IllegalArgumentException(String.format(
+                "Not enough saved to buy this. It costs £%.2f and your balance is £%.2f", cost, balance));
+        }
+
         investment.setPurchasePricePerShare(currentPrice);
         investment.setCurrentPricePerShare(currentPrice);
+        transactionService.addTransaction(new Transaction(-cost, INVESTMENT_CATEGORY, LocalDate.now()));
 
         Investment saved = investmentRepository.save(investment);
         tradeRepository.save(new Trade(saved.getPortfolio(), Trade.Side.BUY, symbol, saved.getShares(), currentPrice));
