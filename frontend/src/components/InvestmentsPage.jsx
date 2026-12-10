@@ -4,7 +4,7 @@ import { useInvestmentAPI } from '../hooks/useInvestmentAPI';
 
 export default function InvestmentsPage() {
     const navigate = useNavigate();
-    const { investments, balance, loading, error, addInvestment, sellInvestment } = useInvestmentAPI();
+    const { investments, trades, summary, balance, loading, error, addInvestment, sellInvestment } = useInvestmentAPI();
     // feedback from the last buy/sell, shown above the forms
     const [message, setMessage] = useState(null);
 
@@ -46,6 +46,9 @@ export default function InvestmentsPage() {
         const sign = amount < 0 ? '-' : '';
         return `${sign}£${Math.abs(amount).toFixed(2)}`;
     };
+
+    const profitClass = (amount) => (amount || 0) >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]';
+    const formatProfit = (amount) => `${(amount || 0) > 0 ? '+' : ''}${formatCurrency(amount || 0)}`;
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
@@ -117,6 +120,32 @@ export default function InvestmentsPage() {
                 </p>
                 <p className="text-sm text-gray-400 mt-2">Only money you've saved can be invested</p>
             </div>
+
+            {summary && investments.length + trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-8">
+                    <p className="title text-xl text-[#FFF9DB]">Portfolio Summary</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
+                        <div>
+                            <p className="text-sm text-gray-400">Worth now</p>
+                            <p className="text-2xl font-bold">{formatCurrency(summary.totalMarketValue)}</p>
+                        </div>
+                        <div>
+                            <p className="text-sm text-gray-400">Unrealised P/L</p>
+                            <p className={`text-2xl font-bold ${profitClass(summary.unrealisedProfitLoss)}`}>
+                                {formatProfit(summary.unrealisedProfitLoss)}
+                            </p>
+                            <p className="text-xs text-gray-500">if you sold everything today</p>
+                        </div>
+                        <div>
+                            <p className="text-sm text-gray-400">Realised P/L</p>
+                            <p className={`text-2xl font-bold ${profitClass(summary.realisedProfitLoss)}`}>
+                                {formatProfit(summary.realisedProfitLoss)}
+                            </p>
+                            <p className="text-xs text-gray-500">locked in from sales</p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {message && (
                 <div className={`max-w-4xl w-full nes-container is-dark mb-8 text-center ${message.ok ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
@@ -257,8 +286,8 @@ export default function InvestmentsPage() {
                                 <div className="flex flex-col">
                                     <span className="text-lg font-bold">{inv.symbol}</span>
                                     <span className="text-sm text-gray-400">{inv.type} • {inv.shares} shares</span>
-                                    <span className={`text-sm font-bold ${(inv.profitLoss || 0) >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
-                                        P/L: {(inv.profitLoss || 0) > 0 ? '+' : ''}{formatCurrency(inv.profitLoss || 0)}
+                                    <span className={`text-sm font-bold ${profitClass(inv.profitLoss)}`}>
+                                        P/L: {formatProfit(inv.profitLoss)}
                                     </span>
                                 </div>
                                 <div className="text-right">
@@ -277,6 +306,35 @@ export default function InvestmentsPage() {
                     </ul>
                 )}
             </div>
+
+            {/* C: Trade History */}
+            {trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
+                    <p className="title text-xl text-[#FFF9DB]">Trade History</p>
+                    <ul className="h-64 overflow-y-auto pr-4">
+                        {trades.map(trade => (
+                            <li key={trade.id} className="flex justify-between items-center py-3 border-b border-gray-700 last:border-b-0">
+                                <div className="flex flex-col">
+                                    <span className={`text-lg font-bold ${trade.side === 'BUY' ? 'text-[#87cefa]' : 'text-[#ffa500]'}`}>
+                                        {trade.side} {trade.symbol}
+                                    </span>
+                                    <span className="text-sm text-gray-400">
+                                        {new Date(trade.executedAt).toLocaleDateString()} • {trade.shares} @ £{trade.pricePerShare.toFixed(2)}
+                                    </span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-xl font-bold">{formatCurrency(trade.total)}</span>
+                                    {trade.realisedProfitLoss !== null && (
+                                        <span className={`block text-xs font-bold ${profitClass(trade.realisedProfitLoss)}`}>
+                                            {formatProfit(trade.realisedProfitLoss)}
+                                        </span>
+                                    )}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }
