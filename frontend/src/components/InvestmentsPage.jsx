@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInvestmentAPI } from '../hooks/useInvestmentAPI';
+import PortfolioHistoryChart from './PortfolioHistoryChart';
 
 export default function InvestmentsPage() {
     const navigate = useNavigate();
@@ -144,6 +145,13 @@ export default function InvestmentsPage() {
                             <p className="text-xs text-gray-500">locked in from sales</p>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-8">
+                    <p className="title text-xl text-[#FFF9DB]">Portfolio Over Time</p>
+                    <PortfolioHistoryChart refreshKey={trades.length} />
                 </div>
             )}
 
