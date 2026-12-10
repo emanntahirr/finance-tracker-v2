@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInvestmentAPI } from '../hooks/useInvestmentAPI';
-import { useFinanceAPI } from '../hooks/useFinanceAPI';
 
 export default function InvestmentsPage() {
     const navigate = useNavigate();
-    const { investments, loading, error, addInvestment } = useInvestmentAPI();
-    const { transactions } = useFinanceAPI();
-
-    const availableBalance = transactions.reduce((acc, item) => (acc += item.amount), 0).toFixed(2);
+    const { investments, balance, loading, error, addInvestment } = useInvestmentAPI();
+    // feedback from the last buy/sell, shown above the forms
+    const [message, setMessage] = useState(null);
 
     const [newInvestment, setNewInvestment] = useState({
         symbol: '',
@@ -18,7 +16,8 @@ export default function InvestmentsPage() {
 
     const formatCurrency = (amount) => {
         if (amount === null || amount === undefined) return '£0.00';
-        return `£${Math.abs(amount).toFixed(2)}`;
+        const sign = amount < 0 ? '-' : '';
+        return `${sign}£${Math.abs(amount).toFixed(2)}`;
     };
 
     const handleInputChange = (e) => {
@@ -43,14 +42,13 @@ export default function InvestmentsPage() {
             type: newInvestment.type
         };
 
-        console.log("Sending payload:", payload);
-        const success = await addInvestment(payload);
+        const result = await addInvestment(payload);
 
-        if (success) {
+        if (result.ok) {
             setNewInvestment({ symbol: '', shares: '', type: 'Stock' });
-            alert("Investment added successfully at live market price!");
+            setMessage({ ok: true, text: `Bought ${shares} ${payload.symbol.toUpperCase()} at the live market price` });
         } else {
-            alert("Failed to add investment. Check console for errors.");
+            setMessage({ ok: false, text: result.message });
         }
     };
 
@@ -87,10 +85,17 @@ export default function InvestmentsPage() {
 
             <div className="max-w-4xl w-full nes-container is-dark with-title mb-8 text-center">
                 <p className="title text-xl text-[#FFF9DB]">Total Available Funds</p>
-                <p className={`text-4xl font-bold ${availableBalance >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
-                    {formatCurrency(availableBalance)}
+                <p className={`text-4xl font-bold ${balance >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
+                    {formatCurrency(balance)}
                 </p>
+                <p className="text-sm text-gray-400 mt-2">Only money you've saved can be invested</p>
             </div>
+
+            {message && (
+                <div className={`max-w-4xl w-full nes-container is-dark mb-8 text-center ${message.ok ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
+                    {message.text}
+                </div>
+            )}
 
             {/* A: Add New Investment Form */}
             <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
@@ -168,7 +173,7 @@ export default function InvestmentsPage() {
                                     <span className="text-lg font-bold">{inv.symbol}</span>
                                     <span className="text-sm text-gray-400">{inv.type} • {inv.shares} shares</span>
                                     <span className={`text-sm font-bold ${(inv.profitLoss || 0) >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
-                                        P/L: {(inv.profitLoss || 0) >= 0 ? '+' : ''}{formatCurrency(inv.profitLoss || 0)}
+                                        P/L: {(inv.profitLoss || 0) > 0 ? '+' : ''}{formatCurrency(inv.profitLoss || 0)}
                                     </span>
                                 </div>
                                 <div className="text-right">
