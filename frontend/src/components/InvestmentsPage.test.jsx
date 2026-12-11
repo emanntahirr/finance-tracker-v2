@@ -8,7 +8,7 @@ jest.mock('../hooks/api', () => ({ get: jest.fn(), post: jest.fn() }));
 const mockAuth = { getToken: () => 'token' };
 jest.mock('../auth/AuthContext', () => ({ useAuth: () => mockAuth }));
 jest.mock('react-router-dom', () => ({ useNavigate: () => jest.fn() }), { virtual: true });
-// d3 is an ES module jest can't load, and the chart has its own data call
+// the chart makes its own data call, it has its own tests
 jest.mock('./PortfolioHistoryChart', () => () => <div>chart</div>);
 
 const lot = (id, symbol, shares, profitLoss) => ({
