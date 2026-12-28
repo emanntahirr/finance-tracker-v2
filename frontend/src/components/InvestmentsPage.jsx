@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInvestmentAPI } from '../hooks/useInvestmentAPI';
-import { useFinanceAPI } from '../hooks/useFinanceAPI';
+import PortfolioHistoryChart from './PortfolioHistoryChart';
 
 export default function InvestmentsPage() {
     const navigate = useNavigate();
-    const { investments, loading, error, addInvestment } = useInvestmentAPI();
-    const { transactions } = useFinanceAPI();
-
-    const availableBalance = transactions.reduce((acc, item) => (acc += item.amount), 0).toFixed(2);
+    const { investments, trades, summary, balance, loading, error, addInvestment, sellInvestment } = useInvestmentAPI();
+    // feedback from the last buy/sell, shown above the forms
+    const [message, setMessage] = useState(null);
 
     const [newInvestment, setNewInvestment] = useState({
         symbol: '',
@@ -16,10 +15,41 @@ export default function InvestmentsPage() {
         type: 'Stock',
     });
 
+    const [sale, setSale] = useState({ symbol: '', shares: '' });
+
+    // total shares owned per symbol, since several purchases of the same stock show as separate rows
+    const holdings = investments.reduce((acc, inv) => {
+        acc[inv.symbol] = (acc[inv.symbol] || 0) + inv.shares;
+        return acc;
+    }, {});
+
+    const handleSaleChange = (e) => {
+        const { name, value } = e.target;
+        setSale({ ...sale, [name]: value });
+    };
+
+    const handleSellSubmit = async (e) => {
+        e.preventDefault();
+        const shares = parseFloat(sale.shares);
+        if (!sale.symbol || !shares) return;
+
+        const result = await sellInvestment(sale.symbol, shares);
+        if (result.ok) {
+            setSale({ symbol: '', shares: '' });
+            setMessage({ ok: true, text: `Sold ${shares} ${sale.symbol}, the money is back in your balance` });
+        } else {
+            setMessage({ ok: false, text: result.message });
+        }
+    };
+
     const formatCurrency = (amount) => {
         if (amount === null || amount === undefined) return '£0.00';
-        return `£${Math.abs(amount).toFixed(2)}`;
+        const sign = amount < 0 ? '-' : '';
+        return `${sign}£${Math.abs(amount).toFixed(2)}`;
     };
+
+    const profitClass = (amount) => (amount || 0) >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]';
+    const formatProfit = (amount) => `${(amount || 0) > 0 ? '+' : ''}${formatCurrency(amount || 0)}`;
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
@@ -43,14 +73,13 @@ export default function InvestmentsPage() {
             type: newInvestment.type
         };
 
-        console.log("Sending payload:", payload);
-        const success = await addInvestment(payload);
+        const result = await addInvestment(payload);
 
-        if (success) {
+        if (result.ok) {
             setNewInvestment({ symbol: '', shares: '', type: 'Stock' });
-            alert("Investment added successfully at live market price!");
+            setMessage({ ok: true, text: `Bought ${shares} ${payload.symbol.toUpperCase()} at the live market price` });
         } else {
-            alert("Failed to add investment. Check console for errors.");
+            setMessage({ ok: false, text: result.message });
         }
     };
 
@@ -87,10 +116,50 @@ export default function InvestmentsPage() {
 
             <div className="max-w-4xl w-full nes-container is-dark with-title mb-8 text-center">
                 <p className="title text-xl text-[#FFF9DB]">Total Available Funds</p>
-                <p className={`text-4xl font-bold ${availableBalance >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
-                    {formatCurrency(availableBalance)}
+                <p className={`text-4xl font-bold ${balance >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
+                    {formatCurrency(balance)}
                 </p>
+                <p className="text-sm text-gray-400 mt-2">Only money you've saved can be invested</p>
             </div>
+
+            {summary && investments.length + trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-8">
+                    <p className="title text-xl text-[#FFF9DB]">Portfolio Summary</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
+                        <div>
+                            <p className="text-sm text-gray-400">Worth now</p>
+                            <p className="text-2xl font-bold">{formatCurrency(summary.totalMarketValue)}</p>
+                        </div>
+                        <div>
+                            <p className="text-sm text-gray-400">Unrealised P/L</p>
+                            <p className={`text-2xl font-bold ${profitClass(summary.unrealisedProfitLoss)}`}>
+                                {formatProfit(summary.unrealisedProfitLoss)}
+                            </p>
+                            <p className="text-xs text-gray-500">if you sold everything today</p>
+                        </div>
+                        <div>
+                            <p className="text-sm text-gray-400">Realised P/L</p>
+                            <p className={`text-2xl font-bold ${profitClass(summary.realisedProfitLoss)}`}>
+                                {formatProfit(summary.realisedProfitLoss)}
+                            </p>
+                            <p className="text-xs text-gray-500">locked in from sales</p>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-8">
+                    <p className="title text-xl text-[#FFF9DB]">Portfolio Over Time</p>
+                    <PortfolioHistoryChart refreshKey={trades.length} />
+                </div>
+            )}
+
+            {message && (
+                <div className={`max-w-4xl w-full nes-container is-dark mb-8 text-center ${message.ok ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
+                    {message.text}
+                </div>
+            )}
 
             {/* A: Add New Investment Form */}
             <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
@@ -151,6 +220,64 @@ export default function InvestmentsPage() {
                 </form>
             </div>
 
+            {/* Sell Shares Form */}
+            {Object.keys(holdings).length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
+                    <p className="title text-xl text-[#FFF9DB]">Sell Shares</p>
+                    <form onSubmit={handleSellSubmit}>
+                        <div className="nes-field mb-4">
+                            <label htmlFor="sell_symbol_select">Stock</label>
+                            <div className="nes-select">
+                                <select
+                                    id="sell_symbol_select"
+                                    name="symbol"
+                                    className="w-full bg-[#0a0f2c] text-white border-2 border-white cursor-pointer"
+                                    value={sale.symbol}
+                                    onChange={handleSaleChange}
+                                    required
+                                >
+                                    <option value="">Choose a holding</option>
+                                    {Object.entries(holdings).map(([symbol, shares]) => (
+                                        <option key={symbol} value={symbol}>{symbol} ({shares} owned)</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="nes-field mb-6">
+                            <label htmlFor="sell_shares_field">Shares to Sell</label>
+                            <input
+                                type="number"
+                                id="sell_shares_field"
+                                name="shares"
+                                className="nes-input is-dark text-white"
+                                value={sale.shares}
+                                onChange={handleSaleChange}
+                                step="0.01"
+                                min="0.01"
+                                max={holdings[sale.symbol] || undefined}
+                                required
+                            />
+                            {sale.symbol && (
+                                <button
+                                    type="button"
+                                    className="nes-btn is-dark mt-2 text-xs"
+                                    onClick={() => setSale({ ...sale, shares: holdings[sale.symbol] })}
+                                >
+                                    Sell all
+                                </button>
+                            )}
+                        </div>
+
+                        <p className="text-sm text-gray-400 mb-4">Your oldest shares are sold first</p>
+
+                        <button type="submit" className="nes-btn is-error w-full text-xl">
+                            SELL
+                        </button>
+                    </form>
+                </div>
+            )}
+
             {/* B: Investment Portfolio List */}
             <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
                 <p className="title text-xl text-[#FFF9DB]">Investment Portfolio</p>
@@ -167,8 +294,8 @@ export default function InvestmentsPage() {
                                 <div className="flex flex-col">
                                     <span className="text-lg font-bold">{inv.symbol}</span>
                                     <span className="text-sm text-gray-400">{inv.type} • {inv.shares} shares</span>
-                                    <span className={`text-sm font-bold ${(inv.profitLoss || 0) >= 0 ? 'text-[#90ee90]' : 'text-[#ff6347]'}`}>
-                                        P/L: {(inv.profitLoss || 0) >= 0 ? '+' : ''}{formatCurrency(inv.profitLoss || 0)}
+                                    <span className={`text-sm font-bold ${profitClass(inv.profitLoss)}`}>
+                                        P/L: {formatProfit(inv.profitLoss)}
                                     </span>
                                 </div>
                                 <div className="text-right">
@@ -187,6 +314,35 @@ export default function InvestmentsPage() {
                     </ul>
                 )}
             </div>
+
+            {/* C: Trade History */}
+            {trades.length > 0 && (
+                <div className="max-w-4xl w-full nes-container is-dark with-title mb-10">
+                    <p className="title text-xl text-[#FFF9DB]">Trade History</p>
+                    <ul className="h-64 overflow-y-auto pr-4">
+                        {trades.map(trade => (
+                            <li key={trade.id} className="flex justify-between items-center py-3 border-b border-gray-700 last:border-b-0">
+                                <div className="flex flex-col">
+                                    <span className={`text-lg font-bold ${trade.side === 'BUY' ? 'text-[#87cefa]' : 'text-[#ffa500]'}`}>
+                                        {trade.side} {trade.symbol}
+                                    </span>
+                                    <span className="text-sm text-gray-400">
+                                        {new Date(trade.executedAt).toLocaleDateString()} • {trade.shares} @ £{trade.pricePerShare.toFixed(2)}
+                                    </span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-xl font-bold">{formatCurrency(trade.total)}</span>
+                                    {trade.realisedProfitLoss !== null && (
+                                        <span className={`block text-xs font-bold ${profitClass(trade.realisedProfitLoss)}`}>
+                                            {formatProfit(trade.realisedProfitLoss)}
+                                        </span>
+                                    )}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }

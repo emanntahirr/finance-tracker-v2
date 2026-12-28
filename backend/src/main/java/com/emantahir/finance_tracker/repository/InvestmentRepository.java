@@ -11,4 +11,7 @@ import com.emantahir.finance_tracker.model.Portfolio;
 @Repository
 public interface InvestmentRepository extends JpaRepository<Investment, Long> {
     List<Investment> findByPortfolio(Portfolio portfolio);
+
+    // oldest first so sells use up the earliest purchases first (FIFO)
+    List<Investment> findByPortfolioAndSymbolOrderByPurchaseDateAscIdAsc(Portfolio portfolio, String symbol);
 }

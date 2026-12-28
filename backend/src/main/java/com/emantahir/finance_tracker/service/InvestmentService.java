@@ -1,33 +1,50 @@
 package com.emantahir.finance_tracker.service;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.exception.PriceUnavailableException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
+import com.emantahir.finance_tracker.model.Trade;
+import com.emantahir.finance_tracker.model.Transaction;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
+import com.emantahir.finance_tracker.repository.TradeRepository;
 import com.emantahir.finance_tracker.util.RiskCalculator;
 
 @Service
 public class InvestmentService {
 
+    // category used for money moving between your balance and investments
+    public static final String INVESTMENT_CATEGORY = "Investment";
+
+    // shares are doubles so allow for tiny rounding errors when comparing
+    private static final double SHARE_TOLERANCE = 1e-9;
+
     private final InvestmentRepository investmentRepository;
     private final MarketDataService marketDataService;
     private final CurrentUserService currentUserService;
+    private final TradeRepository tradeRepository;
+    private final TransactionService transactionService;
 
     public InvestmentService(
         InvestmentRepository investmentRepository,
         MarketDataService marketDataService,
-        CurrentUserService currentUserService)
+        CurrentUserService currentUserService,
+        TradeRepository tradeRepository,
+        TransactionService transactionService)
 
         {
         this.investmentRepository = investmentRepository;
         this.marketDataService = marketDataService;
         this.currentUserService = currentUserService;
+        this.tradeRepository = tradeRepository;
+        this.transactionService = transactionService;
     }
     /**
      * useful for when frontend wants up to date data immediately
@@ -46,7 +63,12 @@ public class InvestmentService {
         return currentUserService.getPortfolio();
     }
 
+    // the purchase, the trade and the money leaving your balance all succeed or none do
+    @Transactional
     public Investment createInvestment(Investment investment) {
+        if (investment.getShares() == null || investment.getShares() <= 0) {
+            throw new IllegalArgumentException("Shares must be more than 0");
+        }
         // make sure symbol is consistent and uppercased
         String symbol = investment.getSymbol().toUpperCase();
         investment.setSymbol(symbol);
@@ -58,12 +80,77 @@ public class InvestmentService {
             throw new PriceUnavailableException("Couldn't get a live price for " + symbol
                 + ". Check the symbol or try again in a minute.");
         }
+        // you can only invest money you've actually saved
+        double cost = investment.getShares() * currentPrice;
+        double balance = transactionService.getBalance();
+        if (cost > balance) {
+            throw new IllegalArgumentException(String.format(
+                "Not enough saved to buy this. It costs £%.2f and your balance is £%.2f", cost, balance));
+        }
+
         investment.setPurchasePricePerShare(currentPrice);
         investment.setCurrentPricePerShare(currentPrice);
+        transactionService.addTransaction(new Transaction(-cost, INVESTMENT_CATEGORY, LocalDate.now()));
 
-        return investmentRepository.save(investment);
+        Investment saved = investmentRepository.save(investment);
+        tradeRepository.save(new Trade(saved.getPortfolio(), Trade.Side.BUY, symbol, saved.getShares(), currentPrice));
+        return saved;
     }
 
+
+    /**
+     * sells shares of a symbol, using up the oldest purchases first (FIFO).
+     * the money goes back into your balance and the profit or loss is locked in on the trade
+     */
+    @Transactional
+    public Trade sell(String symbol, double shares) {
+        if (shares <= 0) {
+            throw new IllegalArgumentException("Shares must be more than 0");
+        }
+        symbol = symbol.trim().toUpperCase();
+        Portfolio portfolio = getCurrentUserPortfolio();
+
+        List<Investment> lots = investmentRepository.findByPortfolioAndSymbolOrderByPurchaseDateAscIdAsc(portfolio, symbol);
+        double owned = lots.stream().mapToDouble(Investment::getShares).sum();
+        if (shares > owned + SHARE_TOLERANCE) {
+            throw new IllegalArgumentException(String.format("You only own %s shares of %s", formatShares(owned), symbol));
+        }
+
+        Double price = marketDataService.getStockPrice(symbol);
+        if (price == null) {
+            throw new PriceUnavailableException("Couldn't get a live price for " + symbol + ". Try again in a minute.");
+        }
+
+        // walk through the lots oldest first until we've sold enough
+        double remaining = shares;
+        double costOfSharesSold = 0;
+        for (Investment lot : lots) {
+            if (remaining <= SHARE_TOLERANCE) break;
+
+            double take = Math.min(lot.getShares(), remaining);
+            costOfSharesSold += take * lot.getPurchasePricePerShare();
+            remaining -= take;
+
+            double left = lot.getShares() - take;
+            if (left <= SHARE_TOLERANCE) {
+                investmentRepository.delete(lot);
+            } else {
+                lot.setShares(left);
+                investmentRepository.save(lot);
+            }
+        }
+
+        double proceeds = shares * price;
+        transactionService.addTransaction(new Transaction(proceeds, INVESTMENT_CATEGORY, LocalDate.now()));
+
+        Trade trade = new Trade(portfolio, Trade.Side.SELL, symbol, shares, price);
+        trade.setRealisedProfitLoss(proceeds - costOfSharesSold);
+        return tradeRepository.save(trade);
+    }
+
+    private String formatShares(double shares) {
+        return shares == Math.floor(shares) ? String.valueOf((long) shares) : String.valueOf(shares);
+    }
 
     public List<Investment> getAllInvestments() {
         List<Investment> investments = investmentRepository.findByPortfolio(getCurrentUserPortfolio());
@@ -110,16 +197,24 @@ public class InvestmentService {
             }
         }
 
-        Double totalProfitLoss = totalMarketValue - totalCostBasis;
-        
+        // unrealised: what you'd make selling everything now. realised: already locked in by past sells
+        Double unrealisedProfitLoss = totalMarketValue - totalCostBasis;
+        Double realisedProfitLoss = tradeRepository.findByPortfolioOrderByExecutedAtAsc(getCurrentUserPortfolio()).stream()
+            .map(Trade::getRealisedProfitLoss)
+            .filter(pl -> pl != null)
+            .mapToDouble(Double::doubleValue)
+            .sum();
+
         Map<String, Double> summary = new HashMap<>();
         summary.put("totalMarketValue", totalMarketValue);
         summary.put("totalCommittedCapital", totalCostBasis);
-        summary.put("totalProfitLoss", totalProfitLoss);
+        summary.put("unrealisedProfitLoss", unrealisedProfitLoss);
+        summary.put("realisedProfitLoss", realisedProfitLoss);
+        summary.put("totalProfitLoss", unrealisedProfitLoss + realisedProfitLoss);
         
-        // Calculate percentage change
+        // percentage change on what you currently hold
         Double percentageChange = (totalCostBasis > 0)
-            ? (totalProfitLoss / totalCostBasis) * 100
+            ? (unrealisedProfitLoss / totalCostBasis) * 100
             : 0.0;
             
         summary.put("percentageChange", percentageChange);
@@ -154,6 +249,11 @@ public class InvestmentService {
 
         return riskLevel;
     }
+    // newest first, for the trade history list
+    public List<Trade> getTrades() {
+        return tradeRepository.findByPortfolioOrderByExecutedAtDesc(getCurrentUserPortfolio());
+    }
+
     public Investment getInvestmentById(Long id) {
         Portfolio portfolio = getCurrentUserPortfolio();
         // ensures user-specific access control at the data level.

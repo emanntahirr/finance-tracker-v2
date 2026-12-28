@@ -12,23 +12,45 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
+import com.emantahir.finance_tracker.dto.SellRequest;
 import com.emantahir.finance_tracker.model.Investment;
+import com.emantahir.finance_tracker.model.Trade;
 import com.emantahir.finance_tracker.service.InvestmentService;
+import com.emantahir.finance_tracker.service.PortfolioHistoryService;
 
 @RestController
 @RequestMapping("/api/investments")
 public class InvestmentController {
 
     private final InvestmentService investmentService;
+    private final PortfolioHistoryService portfolioHistoryService;
 
-    public InvestmentController(InvestmentService investmentService) {
+    public InvestmentController(InvestmentService investmentService, PortfolioHistoryService portfolioHistoryService) {
         this.investmentService = investmentService;
+        this.portfolioHistoryService = portfolioHistoryService;
     }
 
     @PostMapping
     public ResponseEntity<Investment> createInvestment(@RequestBody Investment investment) {
         Investment newInvestment = investmentService.createInvestment(investment);
         return ResponseEntity.ok(newInvestment);
+    }
+
+    @PostMapping("/sell")
+    public ResponseEntity<Trade> sell(@RequestBody @Valid SellRequest request) {
+        return ResponseEntity.ok(investmentService.sell(request.getSymbol(), request.getShares()));
+    }
+
+    @GetMapping("/history")
+    public List<Map<String, Object>> getHistory() {
+        return portfolioHistoryService.getHistory();
+    }
+
+    @GetMapping("/trades")
+    public List<Trade> getTrades() {
+        return investmentService.getTrades();
     }
 
     @GetMapping("/summary")

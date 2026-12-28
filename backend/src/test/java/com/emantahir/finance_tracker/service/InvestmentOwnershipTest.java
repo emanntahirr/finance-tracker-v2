@@ -18,12 +18,15 @@ import com.emantahir.finance_tracker.exception.NotFoundException;
 import com.emantahir.finance_tracker.model.Investment;
 import com.emantahir.finance_tracker.model.Portfolio;
 import com.emantahir.finance_tracker.repository.InvestmentRepository;
+import com.emantahir.finance_tracker.repository.TradeRepository;
 
 class InvestmentOwnershipTest {
 
     private final InvestmentRepository investmentRepository = mock(InvestmentRepository.class);
     private final MarketDataService marketDataService = mock(MarketDataService.class);
     private final CurrentUserService currentUserService = mock(CurrentUserService.class);
+    private final TradeRepository tradeRepository = mock(TradeRepository.class);
+    private final TransactionService transactionService = mock(TransactionService.class);
 
     private InvestmentService service;
 
@@ -38,7 +41,7 @@ class InvestmentOwnershipTest {
         when(investmentRepository.save(any(Investment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(marketDataService.getStockPrice(anyString())).thenReturn(120.0);
 
-        service = new InvestmentService(investmentRepository, marketDataService, currentUserService);
+        service = new InvestmentService(investmentRepository, marketDataService, currentUserService, tradeRepository, transactionService);
     }
 
     @Test

@@ -5,9 +5,26 @@ import { useAuth } from '../auth/AuthContext';
 
 export const useInvestmentAPI = () => {
     const [investments, setInvestments] = useState([]);
+    const [trades, setTrades] = useState([]);
+    const [summary, setSummary] = useState(null);
+    const [balance, setBalance] = useState(0);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const { getToken } = useAuth(); // still used for login state checking
+
+    // reloads everything a buy or sell can change
+    const refresh = useCallback(async () => {
+        const [investmentsRes, tradesRes, summaryRes, balanceRes] = await Promise.all([
+            api.get('/investments'),
+            api.get('/investments/trades'),
+            api.get('/investments/summary'),
+            api.get('/transactions/balance'),
+        ]);
+        setInvestments(investmentsRes.data);
+        setTrades(tradesRes.data);
+        setSummary(summaryRes.data);
+        setBalance(balanceRes.data);
+    }, []);
 
     const fetchInvestments = useCallback(async () => {
         setLoading(true);
@@ -21,8 +38,7 @@ export const useInvestmentAPI = () => {
                 return;
             }
 
-            const response = await api.get('/investments'); // ✅ token auto-added
-            setInvestments(response.data);
+            await refresh();
         } catch (err) {
             console.error('Error fetching investments:', err);
             if (err.response?.status === 403) {
@@ -33,34 +49,41 @@ export const useInvestmentAPI = () => {
         } finally {
             setLoading(false);
         }
-    }, [getToken]);
+    }, [getToken, refresh]);
 
-    const addInvestment = async (investmentData) => {
+    // buy and sell return { ok, message } so the page can show the reason without losing the form
+    const runTrade = async (request) => {
+        if (!getToken()) {
+            return { ok: false, message: "Not authenticated. Please login first." };
+        }
         try {
-            const token = getToken();
-            if (!token) {
-                setError("Not authenticated. Please login first.");
-                return false;
-            }
-
-            const response = await api.post('/investments', investmentData); // ✅ token auto-added
-            setInvestments(prev => [response.data, ...prev]);
-            return true;
+            await request();
+            await refresh();
+            return { ok: true };
         } catch (err) {
-            console.error('Error adding investment:', err);
-            setError(`Failed to log investment: ${err.response?.data?.message || err.message}`);
-            return false;
+            console.error('Trade failed:', err);
+            return { ok: false, message: err.response?.data?.message || err.message };
         }
     };
+
+    const addInvestment = (investmentData) =>
+        runTrade(() => api.post('/investments', investmentData));
+
+    const sellInvestment = (symbol, shares) =>
+        runTrade(() => api.post('/investments/sell', { symbol, shares }));
 
     useEffect(() => {
         fetchInvestments();
     }, [fetchInvestments]);
-    
+
     return {
         investments,
+        trades,
+        summary,
+        balance,
         loading,
         error,
         addInvestment,
+        sellInvestment,
     };
 };
